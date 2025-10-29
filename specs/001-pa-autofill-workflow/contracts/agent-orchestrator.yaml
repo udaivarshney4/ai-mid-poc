@@ -1,0 +1,678 @@
+openapi: 3.0.3
+info:
+  title: Agent Orchestrator API
+  description: |
+    AI suggestion generation service that uses Azure OpenAI GPT-4.1 to generate
+    prior authorization form answers based on patient clinical data.
+  version: 1.0.0
+  contact:
+    name: AISys Platform Team
+
+servers:
+  - url: https://api.aisys.com/agent-orchestrator/v1
+    description: Production
+  - url: https://staging-api.aisys.com/agent-orchestrator/v1
+    description: Staging
+  - url: http://localhost:8002/v1
+    description: Local Development
+
+tags:
+  - name: Suggestions
+    description: AI suggestion generation endpoints
+  - name: PA Requests
+    description: Prior authorization request management
+  - name: Health
+    description: Service health and readiness checks
+
+paths:
+  /pa-requests:
+    post:
+      summary: Create new PA request
+      description: Initializes a new prior authorization request with patient and medication details
+      operationId: createPARequest
+      tags:
+        - PA Requests
+      parameters:
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePARequestInput'
+      responses:
+        '201':
+          description: PA request created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PARequestResponse'
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /pa-requests/{requestId}:
+    get:
+      summary: Get PA request by ID
+      description: Retrieves complete PA request details including form data and AI suggestions
+      operationId: getPARequest
+      tags:
+        - PA Requests
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: PA request retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PARequestResponse'
+        '404':
+          description: PA request not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    patch:
+      summary: Update PA request
+      description: Updates PA request form data, status, or metadata
+      operationId: updatePARequest
+      tags:
+        - PA Requests
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePARequestInput'
+      responses:
+        '200':
+          description: PA request updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PARequestResponse'
+        '400':
+          description: Invalid update request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: PA request not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /pa-requests/{requestId}/suggestions:
+    post:
+      summary: Generate AI suggestions for PA form
+      description: |
+        Generates AI suggestions for all form fields based on patient clinical data.
+        This is an async operation that may take 10-15 seconds to complete.
+      operationId: generateSuggestions
+      tags:
+        - Suggestions
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateSuggestionsInput'
+      responses:
+        '200':
+          description: Suggestions generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuggestionsResponse'
+        '400':
+          description: Invalid request (missing clinical data)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: PA request not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: AI generation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Azure OpenAI service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /pa-requests/{requestId}/suggestions/{suggestionId}/feedback:
+    post:
+      summary: Submit provider feedback on AI suggestion
+      description: Records provider action (accept/reject/edit) on AI suggestion
+      operationId: submitSuggestionFeedback
+      tags:
+        - Suggestions
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: suggestionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SuggestionFeedbackInput'
+      responses:
+        '200':
+          description: Feedback recorded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackResponse'
+        '404':
+          description: Suggestion not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /health:
+    get:
+      summary: Health check (liveness probe)
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /ready:
+    get:
+      summary: Readiness check
+      operationId: readinessCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+        '503':
+          description: Service not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+
+components:
+  schemas:
+    CreatePARequestInput:
+      type: object
+      required:
+        - patient
+        - provider
+        - medication
+        - payer
+      properties:
+        patient:
+          $ref: '#/components/schemas/PatientInfo'
+        provider:
+          $ref: '#/components/schemas/ProviderInfo'
+        medication:
+          $ref: '#/components/schemas/MedicationInfo'
+        payer:
+          $ref: '#/components/schemas/PayerInfo'
+        isDraft:
+          type: boolean
+          default: false
+
+    UpdatePARequestInput:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [draft, pending_review, pending_submission, submitted, failed, resubmit]
+        formData:
+          type: object
+          properties:
+            fields:
+              type: array
+              items:
+                $ref: '#/components/schemas/FormField'
+        isDraft:
+          type: boolean
+
+    GenerateSuggestionsInput:
+      type: object
+      required:
+        - clinicalData
+        - formFields
+      properties:
+        clinicalData:
+          type: object
+          description: Patient clinical data from Data Ingestor service
+          properties:
+            diagnoses:
+              type: array
+              items:
+                type: object
+            currentMedications:
+              type: array
+              items:
+                type: object
+            labs:
+              type: array
+              items:
+                type: object
+            vitalSigns:
+              type: array
+              items:
+                type: object
+            allergies:
+              type: array
+              items:
+                type: object
+        formFields:
+          type: array
+          description: List of form fields requiring AI suggestions
+          items:
+            $ref: '#/components/schemas/FormFieldRequest'
+
+    FormFieldRequest:
+      type: object
+      required:
+        - fieldId
+        - fieldName
+        - fieldType
+      properties:
+        fieldId:
+          type: string
+          example: "glp1_diagnosis_code"
+        fieldName:
+          type: string
+          example: "Primary Diagnosis Code"
+        fieldType:
+          type: string
+          enum: [text, textarea, select, radio, checkbox, date, number]
+        helpText:
+          type: string
+
+    SuggestionFeedbackInput:
+      type: object
+      required:
+        - providerAction
+        - providerId
+      properties:
+        providerAction:
+          type: string
+          enum: [accepted, rejected, edited]
+        providerEditedValue:
+          type: string
+          description: Required if providerAction is 'edited'
+        providerFeedback:
+          type: string
+          description: Optional feedback on suggestion quality
+        providerId:
+          type: string
+
+    PARequestResponse:
+      type: object
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        status:
+          type: string
+        patient:
+          $ref: '#/components/schemas/PatientInfo'
+        provider:
+          $ref: '#/components/schemas/ProviderInfo'
+        medication:
+          $ref: '#/components/schemas/MedicationInfo'
+        payer:
+          $ref: '#/components/schemas/PayerInfo'
+        formData:
+          type: object
+          properties:
+            version:
+              type: string
+            fields:
+              type: array
+              items:
+                $ref: '#/components/schemas/FormField'
+        isDraft:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        correlationId:
+          type: string
+          format: uuid
+
+    SuggestionsResponse:
+      type: object
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        suggestions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AISuggestion'
+        generationDuration:
+          type: number
+          description: Total AI generation time in milliseconds
+        correlationId:
+          type: string
+          format: uuid
+
+    AISuggestion:
+      type: object
+      properties:
+        suggestionId:
+          type: string
+          format: uuid
+        fieldId:
+          type: string
+        suggestedAnswer:
+          type: string
+        confidence:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+        rationale:
+          type: string
+        sourceReferences:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceReference'
+        modelVersion:
+          type: string
+          example: "gpt-4-1106-preview"
+        promptVersion:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    SourceReference:
+      type: object
+      properties:
+        sourceType:
+          type: string
+          enum: [diagnosis, medication, lab, vital, allergy, ehr_note]
+        resourceId:
+          type: string
+        displayText:
+          type: string
+        date:
+          type: string
+          format: date-time
+        value:
+          type: string
+
+    FormField:
+      type: object
+      properties:
+        fieldId:
+          type: string
+        fieldName:
+          type: string
+        fieldType:
+          type: string
+        required:
+          type: boolean
+        value:
+          oneOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: array
+        source:
+          type: string
+          enum: [ai_suggestion, provider_entry, ehr_data]
+        aiSuggestionId:
+          type: string
+          format: uuid
+        editedBy:
+          type: string
+        editedAt:
+          type: string
+          format: date-time
+
+    PatientInfo:
+      type: object
+      required:
+        - patientId
+        - firstName
+        - lastName
+        - dateOfBirth
+      properties:
+        patientId:
+          type: string
+          example: "Z123456"
+        fhirPatientId:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        gender:
+          type: string
+          enum: [male, female, other, unknown]
+
+    ProviderInfo:
+      type: object
+      required:
+        - providerId
+        - npi
+        - firstName
+        - lastName
+      properties:
+        providerId:
+          type: string
+        npi:
+          type: string
+          pattern: '^\d{10}$'
+        firstName:
+          type: string
+        lastName:
+          type: string
+        specialty:
+          type: string
+        email:
+          type: string
+          format: email
+
+    MedicationInfo:
+      type: object
+      required:
+        - therapeuticArea
+        - medicationName
+      properties:
+        therapeuticArea:
+          type: string
+          enum: [glp1, cgrp]
+        medicationName:
+          type: string
+        dosage:
+          type: string
+        duration:
+          type: string
+        ndc:
+          type: string
+
+    PayerInfo:
+      type: object
+      required:
+        - payerId
+        - payerName
+      properties:
+        payerId:
+          type: string
+        payerName:
+          type: string
+        submissionType:
+          type: string
+          enum: [api, edi]
+
+    FeedbackResponse:
+      type: object
+      properties:
+        suggestionId:
+          type: string
+          format: uuid
+        providerAction:
+          type: string
+        recordedAt:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+        correlationId:
+          type: string
+          format: uuid
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [healthy]
+        timestamp:
+          type: string
+          format: date-time
+
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        checks:
+          type: object
+          properties:
+            azureOpenAI:
+              type: string
+              enum: [connected, disconnected]
+            mongodb:
+              type: string
+              enum: [connected, disconnected]
+            dataIngestor:
+              type: string
+              enum: [connected, disconnected]
+        timestamp:
+          type: string
+          format: date-time
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+security:
+  - BearerAuth: []

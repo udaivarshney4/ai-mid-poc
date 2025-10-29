@@ -1,0 +1,426 @@
+openapi: 3.0.3
+info:
+  title: Audit Logger API
+  description: |
+    HIPAA-compliant audit logging service that captures all PHI access and
+    PA workflow events in an immutable, append-only log store.
+  version: 1.0.0
+  contact:
+    name: AISys Platform Team
+
+servers:
+  - url: https://api.aisys.com/audit-logger/v1
+    description: Production
+  - url: https://staging-api.aisys.com/audit-logger/v1
+    description: Staging
+  - url: http://localhost:8003/v1
+    description: Local Development
+
+tags:
+  - name: Audit
+    description: Audit event logging and retrieval
+  - name: Health
+    description: Service health and readiness checks
+
+paths:
+  /audit-events:
+    post:
+      summary: Log audit event
+      description: |
+        Records an audit event for HIPAA compliance. Events are immutable and
+        cannot be updated or deleted. This endpoint is called by other services.
+      operationId: logAuditEvent
+      tags:
+        - Audit
+      parameters:
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditEventInput'
+      responses:
+        '201':
+          description: Audit event logged successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventResponse'
+        '400':
+          description: Invalid audit event data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      summary: Query audit events
+      description: |
+        Retrieves audit events based on filters. Requires admin privileges.
+        Used for compliance audits and incident investigation.
+      operationId: queryAuditEvents
+      tags:
+        - Audit
+      parameters:
+        - name: patientId
+          in: query
+          required: false
+          description: Filter by patient ID
+          schema:
+            type: string
+        - name: userId
+          in: query
+          required: false
+          description: Filter by user ID (provider/admin)
+          schema:
+            type: string
+        - name: eventType
+          in: query
+          required: false
+          description: Filter by event type
+          schema:
+            type: string
+            enum: [pa_created, pa_updated, pa_submitted, clinical_data_accessed, ai_suggestion_generated, form_field_edited, phi_accessed, user_login]
+        - name: startDate
+          in: query
+          required: false
+          description: Filter events after this date
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          required: false
+          description: Filter events before this date
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of events to return
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of events to skip (pagination)
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Audit events retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventsListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /audit-events/patient/{patientId}:
+    get:
+      summary: Get patient audit trail
+      description: |
+        Retrieves complete audit trail for a specific patient.
+        Requires appropriate access permissions.
+      operationId: getPatientAuditTrail
+      tags:
+        - Audit
+      parameters:
+        - name: patientId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Patient audit trail retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventsListResponse'
+        '403':
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No audit events found for patient
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /health:
+    get:
+      summary: Health check (liveness probe)
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /ready:
+    get:
+      summary: Readiness check
+      operationId: readinessCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+        '503':
+          description: Service not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+
+components:
+  schemas:
+    AuditEventInput:
+      type: object
+      required:
+        - eventType
+        - eventCategory
+        - actor
+        - resource
+        - action
+        - outcome
+      properties:
+        eventType:
+          type: string
+          enum: [pa_created, pa_updated, pa_submitted, clinical_data_accessed, ai_suggestion_generated, form_field_edited, phi_accessed, user_login]
+        eventCategory:
+          type: string
+          enum: [access, modification, submission, authentication]
+        severity:
+          type: string
+          enum: [info, warn, error]
+          default: info
+        actor:
+          $ref: '#/components/schemas/Actor'
+        resource:
+          $ref: '#/components/schemas/Resource'
+        action:
+          type: string
+          enum: [create, read, update, delete, submit, access]
+        actionDetails:
+          type: object
+          description: Action-specific metadata
+          additionalProperties: true
+        outcome:
+          type: string
+          enum: [success, failure]
+        outcomeDescription:
+          type: string
+        correlationId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+        source:
+          type: string
+          description: Service that generated the event
+          example: "agent-orchestrator"
+
+    Actor:
+      type: object
+      required:
+        - userId
+        - userType
+      properties:
+        userId:
+          type: string
+          description: Provider ID, admin ID, or system service account
+        userType:
+          type: string
+          enum: [provider, system, admin]
+        ipAddress:
+          type: string
+        userAgent:
+          type: string
+
+    Resource:
+      type: object
+      required:
+        - resourceType
+        - resourceId
+      properties:
+        resourceType:
+          type: string
+          enum: [pa_request, patient_data, ai_suggestion, form_field]
+        resourceId:
+          type: string
+        patientId:
+          type: string
+          description: Required for PHI-related events
+
+    AuditEventResponse:
+      type: object
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+        message:
+          type: string
+          example: "Audit event logged successfully"
+
+    AuditEventsListResponse:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        total:
+          type: integer
+          description: Total number of matching events
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    AuditEvent:
+      type: object
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        eventCategory:
+          type: string
+        severity:
+          type: string
+        actor:
+          $ref: '#/components/schemas/Actor'
+        resource:
+          $ref: '#/components/schemas/Resource'
+        action:
+          type: string
+        actionDetails:
+          type: object
+          additionalProperties: true
+        outcome:
+          type: string
+        outcomeDescription:
+          type: string
+        correlationId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        source:
+          type: string
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+        correlationId:
+          type: string
+          format: uuid
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [healthy]
+        timestamp:
+          type: string
+          format: date-time
+
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        checks:
+          type: object
+          properties:
+            mongodb:
+              type: string
+              enum: [connected, disconnected]
+        timestamp:
+          type: string
+          format: date-time
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+security:
+  - BearerAuth: []

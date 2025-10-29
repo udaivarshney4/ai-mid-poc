@@ -1,0 +1,55 @@
+# PA AutoFill Backend - Consolidated Requirements
+# Python 3.11+ required
+#
+# This file contains all dependencies for all backend services.
+# For service-specific requirements, see individual service directories.
+
+# ============================================================================
+# Core Framework Dependencies (All Services)
+# ============================================================================
+fastapi==0.104.1
+uvicorn[standard]==0.24.0.post1
+pydantic==2.10.3
+pydantic-settings==2.6.1
+
+# ============================================================================
+# Database & Caching
+# ============================================================================
+pymongo==4.6.0          # MongoDB driver (all services)
+redis==5.0.1            # Redis client (data-ingestor)
+
+# ============================================================================
+# HTTP & API Clients
+# ============================================================================
+httpx          # Async HTTP client (data-ingestor, agent-orchestrator)
+tenacity==8.2.3         # Retry logic (data-ingestor, agent-orchestrator)
+
+# ============================================================================
+# Authentication & Security
+# ============================================================================
+python-jose[cryptography]==3.3.0  # JWT handling (all services)
+python-multipart==0.0.6           # Form data parsing (data-ingestor, agent-orchestrator)
+
+# ============================================================================
+# AI/ML Libraries
+# ============================================================================
+openai==1.3.7           # Azure OpenAI client (agent-orchestrator)
+
+# ============================================================================
+# Development & Testing Dependencies
+# ============================================================================
+pytest==7.4.3
+pytest-asyncio==0.21.1
+pytest-cov==4.1.0
+black==23.11.0
+flake8==6.1.0
+mypy==1.7.1
+pact-python==2.0.0
+
+# ============================================================================
+# Additional Runtime Dependencies
+# ============================================================================
+# These are typically pulled in as transitive dependencies but listed for clarity
+python-dateutil>=2.8.0
+typing-extensions>=4.8.0
+annotated-types>=0.6.0

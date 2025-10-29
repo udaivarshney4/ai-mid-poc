@@ -1,0 +1,382 @@
+openapi: 3.0.3
+info:
+  title: Data Ingestor API
+  description: |
+    FHIR integration service that retrieves patient clinical data from Epic EHR
+    and provides normalized clinical data for AI suggestion generation.
+  version: 1.0.0
+  contact:
+    name: AISys Platform Team
+
+servers:
+  - url: https://api.aisys.com/data-ingestor/v1
+    description: Production
+  - url: https://staging-api.aisys.com/data-ingestor/v1
+    description: Staging
+  - url: http://localhost:8001/v1
+    description: Local Development
+
+tags:
+  - name: FHIR
+    description: Epic FHIR data retrieval endpoints
+  - name: Health
+    description: Service health and readiness checks
+
+paths:
+  /fhir/patient/{patientId}/clinical-data:
+    get:
+      summary: Retrieve patient clinical data
+      description: |
+        Fetches patient clinical data from Epic EHR via FHIR R4 API, including
+        diagnoses, medications, labs, vitals, and allergies. Data is cached for
+        15 minutes to reduce Epic API load.
+      operationId: getPatientClinicalData
+      tags:
+        - FHIR
+      parameters:
+        - name: patientId
+          in: path
+          required: true
+          description: Epic MRN (Medical Record Number)
+          schema:
+            type: string
+            example: "Z123456"
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          description: Correlation ID for distributed tracing
+          schema:
+            type: string
+            format: uuid
+        - name: includeResources
+          in: query
+          required: false
+          description: Comma-separated list of FHIR resources to include
+          schema:
+            type: string
+            default: "patient,conditions,medications,observations,allergies"
+            example: "patient,conditions,medications"
+      responses:
+        '200':
+          description: Clinical data retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientClinicalDataResponse'
+        '400':
+          description: Invalid patient ID format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Patient not found in EHR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: FHIR API connection failure or internal error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Epic FHIR API unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /fhir/patient/{patientId}/clinical-data/cache:
+    delete:
+      summary: Invalidate cached patient data
+      description: Forces fresh retrieval of patient data on next request
+      operationId: invalidatePatientDataCache
+      tags:
+        - FHIR
+      parameters:
+        - name: patientId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Cache invalidated successfully
+        '404':
+          description: No cached data found for patient
+
+  /health:
+    get:
+      summary: Health check (liveness probe)
+      description: Returns service health status
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /ready:
+    get:
+      summary: Readiness check
+      description: Returns service readiness status (includes Epic FHIR connectivity)
+      operationId: readinessCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is ready to accept requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+        '503':
+          description: Service not ready (Epic FHIR unavailable)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+
+components:
+  schemas:
+    PatientClinicalDataResponse:
+      type: object
+      required:
+        - patientId
+        - fhirPatientId
+        - diagnoses
+        - currentMedications
+        - retrievedAt
+      properties:
+        patientId:
+          type: string
+          description: Epic MRN
+          example: "Z123456"
+        fhirPatientId:
+          type: string
+          description: FHIR Patient resource ID
+          example: "Patient/erXuFYUfucBZaryVksYEcMg3"
+        diagnoses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Diagnosis'
+        currentMedications:
+          type: array
+          items:
+            $ref: '#/components/schemas/Medication'
+        labs:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabResult'
+        vitalSigns:
+          type: array
+          items:
+            $ref: '#/components/schemas/VitalSign'
+        allergies:
+          type: array
+          items:
+            $ref: '#/components/schemas/Allergy'
+        retrievedAt:
+          type: string
+          format: date-time
+          description: Timestamp of data retrieval
+        cacheExpiresAt:
+          type: string
+          format: date-time
+          description: Cache expiration timestamp
+        correlationId:
+          type: string
+          format: uuid
+
+    Diagnosis:
+      type: object
+      required:
+        - icd10Code
+        - description
+      properties:
+        icd10Code:
+          type: string
+          example: "E11.9"
+        description:
+          type: string
+          example: "Type 2 diabetes mellitus without complications"
+        onsetDate:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [active, resolved, inactive]
+        fhirResourceId:
+          type: string
+          description: Reference to FHIR Condition resource
+
+    Medication:
+      type: object
+      required:
+        - medicationName
+      properties:
+        medicationName:
+          type: string
+          example: "Metformin"
+        dosage:
+          type: string
+          example: "1000mg"
+        frequency:
+          type: string
+          example: "twice daily"
+        startDate:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [active, completed, stopped]
+        fhirResourceId:
+          type: string
+
+    LabResult:
+      type: object
+      required:
+        - loincCode
+        - name
+        - value
+        - date
+      properties:
+        loincCode:
+          type: string
+          example: "4548-4"
+        name:
+          type: string
+          example: "Hemoglobin A1c"
+        value:
+          type: string
+          example: "8.5"
+        unit:
+          type: string
+          example: "%"
+        referenceRange:
+          type: string
+          example: "4.0-6.0"
+        date:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [final, preliminary, corrected]
+        fhirResourceId:
+          type: string
+
+    VitalSign:
+      type: object
+      required:
+        - type
+        - value
+        - date
+      properties:
+        type:
+          type: string
+          enum: [weight, height, bmi, blood_pressure, heart_rate, temperature]
+        value:
+          type: string
+          example: "220"
+        unit:
+          type: string
+          example: "lbs"
+        date:
+          type: string
+          format: date-time
+        fhirResourceId:
+          type: string
+
+    Allergy:
+      type: object
+      required:
+        - allergen
+      properties:
+        allergen:
+          type: string
+          example: "Penicillin"
+        reaction:
+          type: string
+          example: "Hives, difficulty breathing"
+        severity:
+          type: string
+          enum: [mild, moderate, severe]
+        verificationStatus:
+          type: string
+          enum: [confirmed, unconfirmed, refuted]
+        fhirResourceId:
+          type: string
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          example: "FHIR_API_ERROR"
+        message:
+          type: string
+          example: "Failed to retrieve patient data from Epic FHIR API"
+        details:
+          type: object
+          additionalProperties: true
+        correlationId:
+          type: string
+          format: uuid
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [healthy]
+        timestamp:
+          type: string
+          format: date-time
+
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        checks:
+          type: object
+          properties:
+            epicFhir:
+              type: string
+              enum: [connected, disconnected]
+            mongodb:
+              type: string
+              enum: [connected, disconnected]
+        timestamp:
+          type: string
+          format: date-time
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token for service-to-service authentication
+
+security:
+  - BearerAuth: []

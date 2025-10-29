@@ -1,0 +1,607 @@
+openapi: 3.0.3
+info:
+  title: Monitoring Dashboard API
+  description: |
+    Observability dashboard that aggregates metrics, logs, and health data
+    from all PA workflow services for monitoring and troubleshooting.
+  version: 1.0.0
+  contact:
+    name: AISys Platform Team
+
+servers:
+  - url: https://api.aisys.com/monitoring/v1
+    description: Production
+  - url: https://staging-api.aisys.com/monitoring/v1
+    description: Staging
+  - url: http://localhost:8004/v1
+    description: Local Development
+
+tags:
+  - name: Metrics
+    description: PA-specific metrics endpoints
+  - name: Service Health
+    description: Service health status endpoints
+  - name: Logs
+    description: Log aggregation and search
+  - name: Health
+    description: Dashboard health checks
+
+paths:
+  /metrics/pa-workflow:
+    get:
+      summary: Get PA workflow metrics
+      description: |
+        Retrieves aggregated PA workflow metrics including submission rates,
+        AI accuracy, FHIR latency, and payer success rates.
+      operationId: getPAWorkflowMetrics
+      tags:
+        - Metrics
+      parameters:
+        - name: startDate
+          in: query
+          required: false
+          description: Start date for metric aggregation
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          required: false
+          description: End date for metric aggregation
+          schema:
+            type: string
+            format: date-time
+        - name: granularity
+          in: query
+          required: false
+          description: Time bucket granularity for aggregation
+          schema:
+            type: string
+            enum: [hour, day, week, month]
+            default: day
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Metrics retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PAWorkflowMetricsResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /metrics/ai-suggestions:
+    get:
+      summary: Get AI suggestion metrics
+      description: |
+        Retrieves AI suggestion performance metrics including accuracy,
+        confidence distribution, provider acceptance rates, and model latency.
+      operationId: getAISuggestionMetrics
+      tags:
+        - Metrics
+      parameters:
+        - name: startDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: therapeuticArea
+          in: query
+          required: false
+          description: Filter by therapeutic area
+          schema:
+            type: string
+            enum: [glp1, cgrp]
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: AI suggestion metrics retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AISuggestionMetricsResponse'
+
+  /metrics/fhir-integration:
+    get:
+      summary: Get FHIR integration metrics
+      description: |
+        Retrieves Epic FHIR integration metrics including data retrieval latency,
+        success rates, cache hit rates, and error types.
+      operationId: getFHIRIntegrationMetrics
+      tags:
+        - Metrics
+      parameters:
+        - name: startDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: FHIR metrics retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FHIRIntegrationMetricsResponse'
+
+  /metrics/payer-submissions:
+    get:
+      summary: Get payer submission metrics
+      description: |
+        Retrieves payer submission metrics including success rates by payer,
+        submission latency, error types, and approval rates.
+      operationId: getPayerSubmissionMetrics
+      tags:
+        - Metrics
+      parameters:
+        - name: startDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: payerId
+          in: query
+          required: false
+          description: Filter by specific payer
+          schema:
+            type: string
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Payer submission metrics retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayerSubmissionMetricsResponse'
+
+  /services/status:
+    get:
+      summary: Get all service health status
+      description: |
+        Retrieves health status for all PA workflow services (Data Ingestor,
+        Agent Orchestrator, Audit Logger, FormCapture UI).
+      operationId: getAllServiceStatus
+      tags:
+        - Service Health
+      parameters:
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Service status retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AllServiceStatusResponse'
+
+  /logs:
+    get:
+      summary: Search aggregated logs
+      description: |
+        Searches aggregated logs across all PA workflow services.
+        Supports filtering by correlation ID, service, log level, and time range.
+      operationId: searchLogs
+      tags:
+        - Logs
+      parameters:
+        - name: correlationId
+          in: query
+          required: false
+          description: Filter by correlation ID
+          schema:
+            type: string
+            format: uuid
+        - name: service
+          in: query
+          required: false
+          description: Filter by service name
+          schema:
+            type: string
+            enum: [data-ingestor, agent-orchestrator, audit-logger, formcapture-ui, monitoring-dashboard]
+        - name: level
+          in: query
+          required: false
+          description: Filter by log level
+          schema:
+            type: string
+            enum: [DEBUG, INFO, WARN, ERROR]
+        - name: startDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Logs retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogsResponse'
+
+  /health:
+    get:
+      summary: Health check (liveness probe)
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /ready:
+    get:
+      summary: Readiness check
+      operationId: readinessCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+
+components:
+  schemas:
+    PAWorkflowMetricsResponse:
+      type: object
+      properties:
+        timeSeries:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeSeriesDataPoint'
+        summary:
+          type: object
+          properties:
+            totalPARequests:
+              type: integer
+            totalSubmissions:
+              type: integer
+            successRate:
+              type: number
+              format: float
+              description: Percentage of successful submissions
+            averageCompletionTime:
+              type: number
+              description: Average time from PA creation to submission (seconds)
+            draftConversionRate:
+              type: number
+              format: float
+              description: Percentage of drafts converted to submissions
+
+    TimeSeriesDataPoint:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        paCreated:
+          type: integer
+        paSubmitted:
+          type: integer
+        paApproved:
+          type: integer
+        paDenied:
+          type: integer
+        paFailed:
+          type: integer
+
+    AISuggestionMetricsResponse:
+      type: object
+      properties:
+        summary:
+          type: object
+          properties:
+            totalSuggestions:
+              type: integer
+            acceptanceRate:
+              type: number
+              format: float
+              description: Percentage of suggestions accepted without edits
+            editRate:
+              type: number
+              format: float
+              description: Percentage of suggestions edited by provider
+            rejectionRate:
+              type: number
+              format: float
+            averageConfidence:
+              type: number
+              format: float
+            averageInferenceLatency:
+              type: number
+              description: Average AI inference time (milliseconds)
+        confidenceDistribution:
+          type: object
+          properties:
+            low:
+              type: integer
+              description: Suggestions with confidence < 0.5
+            medium:
+              type: integer
+              description: Suggestions with confidence 0.5-0.8
+            high:
+              type: integer
+              description: Suggestions with confidence > 0.8
+        byTherapeuticArea:
+          type: array
+          items:
+            type: object
+            properties:
+              therapeuticArea:
+                type: string
+              acceptanceRate:
+                type: number
+                format: float
+              totalSuggestions:
+                type: integer
+
+    FHIRIntegrationMetricsResponse:
+      type: object
+      properties:
+        summary:
+          type: object
+          properties:
+            totalRequests:
+              type: integer
+            successRate:
+              type: number
+              format: float
+            averageLatency:
+              type: number
+              description: Average FHIR retrieval latency (milliseconds)
+            p95Latency:
+              type: number
+              description: 95th percentile latency
+            cacheHitRate:
+              type: number
+              format: float
+              description: Percentage of requests served from cache
+        errorsByType:
+          type: array
+          items:
+            type: object
+            properties:
+              errorType:
+                type: string
+              count:
+                type: integer
+
+    PayerSubmissionMetricsResponse:
+      type: object
+      properties:
+        summary:
+          type: object
+          properties:
+            totalSubmissions:
+              type: integer
+            successRate:
+              type: number
+              format: float
+            averageLatency:
+              type: number
+              description: Average submission latency (milliseconds)
+            approvalRate:
+              type: number
+              format: float
+              description: Percentage of submissions approved by payers
+        byPayer:
+          type: array
+          items:
+            type: object
+            properties:
+              payerId:
+                type: string
+              payerName:
+                type: string
+              submissionCount:
+                type: integer
+              successRate:
+                type: number
+                format: float
+              approvalRate:
+                type: number
+                format: float
+
+    AllServiceStatusResponse:
+      type: object
+      properties:
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceStatus'
+        overallHealth:
+          type: string
+          enum: [healthy, degraded, unhealthy]
+
+    ServiceStatus:
+      type: object
+      properties:
+        serviceName:
+          type: string
+        status:
+          type: string
+          enum: [healthy, degraded, unhealthy]
+        uptime:
+          type: number
+          description: Service uptime in seconds
+        lastHealthCheck:
+          type: string
+          format: date-time
+        dependencies:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              status:
+                type: string
+                enum: [connected, disconnected]
+
+    LogsResponse:
+      type: object
+      properties:
+        logs:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogEntry'
+        total:
+          type: integer
+        limit:
+          type: integer
+
+    LogEntry:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        level:
+          type: string
+          enum: [DEBUG, INFO, WARN, ERROR]
+        service:
+          type: string
+        message:
+          type: string
+        correlationId:
+          type: string
+          format: uuid
+        metadata:
+          type: object
+          additionalProperties: true
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+        correlationId:
+          type: string
+          format: uuid
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [healthy]
+        timestamp:
+          type: string
+          format: date-time
+
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        checks:
+          type: object
+          properties:
+            mongodb:
+              type: string
+              enum: [connected, disconnected]
+            allServices:
+              type: string
+              enum: [reachable, unreachable]
+        timestamp:
+          type: string
+          format: date-time
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+security:
+  - BearerAuth: []
